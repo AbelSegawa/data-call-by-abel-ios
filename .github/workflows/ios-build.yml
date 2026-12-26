@@ -5,10 +5,14 @@ on:
     branches: ["main"]
   workflow_dispatch:
 
+concurrency:
+  group: ios-build-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: macos-15
-    timeout-minutes: 30
+    timeout-minutes: 35
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -21,10 +25,10 @@ jobs:
         with:
           path: |
             ~/Library/Caches/org.swift.swiftpm
-            ~/Library/Developer/Xcode/DerivedData
-          key: ios-spm-dd-${{ runner.os }}-xcode16-${{ hashFiles('project.yml') }}
+            .build-cache/DerivedData
+          key: ios-spm-dd-v2-${{ runner.os }}-xcode16-${{ hashFiles('project.yml') }}
           restore-keys: |
-            ios-spm-dd-${{ runner.os }}-xcode16-
+            ios-spm-dd-v2-${{ runner.os }}-xcode16-
 
       - name: Install XcodeGen
         run: |
@@ -35,37 +39,48 @@ jobs:
       - name: Generate DataCallApp.xcodeproj
         run: xcodegen generate --spec project.yml
 
-      - name: Verify project & assets
+      - name: Resolve Swift Packages
         run: |
-          ls -la
-          ls -la DataCallApp.xcodeproj
-          ls -la DataCallApp/Assets.xcassets/AppIcon.appiconset || true
+          xcodebuild -resolvePackageDependencies \
+            -project DataCallApp.xcodeproj \
+            -scheme DataCallApp \
+            -derivedDataPath .build-cache/DerivedData \
+            -clonedSourcePackagesDirPath .build-cache/SourcePackages
 
-      - name: List available simulators
-        run: xcrun simctl list devices available
-
-      - name: Build iOS App (Simulator)
+      - name: Build iOS App (Deterministic Simulator)
         run: |
-          SIM_ID=$(xcrun simctl list devices available -j | python3 -c '
+          set -euo pipefail
+          SIM_NAME=$(xcrun simctl list devices available -j | python3 -c '
 import json, sys
 data = json.load(sys.stdin)
+preferred = ["iPhone 16", "iPhone 15", "iPhone 16 Pro", "iPhone 15 Pro", "iPhone SE"]
+candidates = []
 for runtime, devices in data.get("devices", {}).items():
     if "iOS" not in runtime:
         continue
     for d in devices:
         if d.get("isAvailable") and "iPhone" in d.get("name", ""):
-            print(d["udid"])
-            sys.exit(0)
+            candidates.append(d["name"])
+for p in preferred:
+    if p in candidates:
+        print(p)
+        sys.exit(0)
+if candidates:
+    print(candidates[0])
 ')
-          if [ -z "$SIM_ID" ]; then
-            echo "No available iPhone simulator found."
+          if [ -z "$SIM_NAME" ]; then
+            echo "No iPhone simulator available; listing runtimes:"
+            xcrun simctl list runtimes
             exit 1
           fi
-          echo "Using iPhone Simulator UDID: $SIM_ID"
-          xcodebuild clean build \
+          echo "Building for simulator: $SIM_NAME"
+          xcodebuild build \
             -project DataCallApp.xcodeproj \
             -scheme DataCallApp \
             -sdk iphonesimulator \
-            -destination "platform=iOS Simulator,id=${SIM_ID}" \
+            -destination "platform=iOS Simulator,name=${SIM_NAME},OS=latest" \
+            -derivedDataPath .build-cache/DerivedData \
+            -clonedSourcePackagesDirPath .build-cache/SourcePackages \
             -configuration Debug \
-            CODE_SIGNING_ALLOWED=NO
+            CODE_SIGNING_ALLOWED=NO \
+            COMPILER_INDEX_STORE_ENABLE=NO
