@@ -1,8 +1,10 @@
-name: Build iOS SwiftUI App
+
+name: Build DATA CALL BY ABEL
 
 on:
   push:
-    branches: ["main"]
+    branches:
+      - main
   workflow_dispatch:
 
 concurrency:
@@ -12,23 +14,27 @@ concurrency:
 jobs:
   build:
     runs-on: macos-15
-    timeout-minutes: 35
+    timeout-minutes: 40
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
       - name: Select Xcode 16
-        run: sudo xcode-select -s /Applications/Xcode_16.app/Contents/Developer
+        run: |
+          sudo xcode-select -s /Applications/Xcode_16.app/Contents/Developer
+          xcodebuild -version
 
-      - name: Cache SPM & DerivedData
+      - name: Cache Swift packages and DerivedData
         uses: actions/cache@v4
         with:
           path: |
             ~/Library/Caches/org.swift.swiftpm
             .build-cache/DerivedData
-          key: ios-spm-dd-v2-${{ runner.os }}-xcode16-${{ hashFiles('project.yml') }}
+            .build-cache/SourcePackages
+          key: ios-v3-${{ runner.os }}-xcode16-${{ hashFiles('project.yml') }}
           restore-keys: |
-            ios-spm-dd-v2-${{ runner.os }}-xcode16-
+            ios-v3-${{ runner.os }}-xcode16-
 
       - name: Install XcodeGen
         run: |
@@ -36,10 +42,10 @@ jobs:
             brew install xcodegen
           fi
 
-      - name: Generate DataCallApp.xcodeproj
+      - name: Generate Xcode project
         run: xcodegen generate --spec project.yml
 
-      - name: Resolve Swift Packages
+      - name: Resolve Swift packages
         run: |
           xcodebuild -resolvePackageDependencies \
             -project DataCallApp.xcodeproj \
@@ -47,38 +53,63 @@ jobs:
             -derivedDataPath .build-cache/DerivedData \
             -clonedSourcePackagesDirPath .build-cache/SourcePackages
 
-      - name: Build iOS App (Deterministic Simulator)
+      - name: Select available iPhone simulator
+        shell: bash
         run: |
           set -euo pipefail
-          SIM_NAME=$(xcrun simctl list devices available -j | python3 -c '
-import json, sys
-data = json.load(sys.stdin)
-preferred = ["iPhone 16", "iPhone 15", "iPhone 16 Pro", "iPhone 15 Pro", "iPhone SE"]
-candidates = []
-for runtime, devices in data.get("devices", {}).items():
-    if "iOS" not in runtime:
-        continue
-    for d in devices:
-        if d.get("isAvailable") and "iPhone" in d.get("name", ""):
-            candidates.append(d["name"])
-for p in preferred:
-    if p in candidates:
-        print(p)
-        sys.exit(0)
-if candidates:
-    print(candidates[0])
-')
-          if [ -z "$SIM_NAME" ]; then
-            echo "No iPhone simulator available; listing runtimes:"
-            xcrun simctl list runtimes
+
+          SIMULATOR_UDID=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+
+          data = json.load(sys.stdin)
+          devices = [
+              device
+              for runtime, group in data.get("devices", {}).items()
+              if "iOS" in runtime
+              for device in group
+              if device.get("isAvailable")
+              and device.get("name", "").startswith("iPhone")
+          ]
+
+          preferred = [
+              "iPhone 16",
+              "iPhone 15",
+              "iPhone 16 Pro",
+              "iPhone 15 Pro",
+              "iPhone SE"
+          ]
+
+          selected = next(
+              (
+                  device
+                  for name in preferred
+                  for device in devices
+                  if device["name"] == name
+              ),
+              devices[0] if devices else None
+          )
+
+          print(selected["udid"] if selected else "")
+          ')
+
+          if [ -z "$SIMULATOR_UDID" ]; then
+            echo "No available iPhone simulator found."
+            xcrun simctl list devices available
             exit 1
           fi
-          echo "Building for simulator: $SIM_NAME"
+
+          echo "Selected simulator: $SIMULATOR_UDID"
+          echo "SIMULATOR_UDID=$SIMULATOR_UDID" >> "$GITHUB_ENV"
+
+      - name: Build iOS simulator application
+        run: |
+          set -euo pipefail
+
           xcodebuild build \
             -project DataCallApp.xcodeproj \
             -scheme DataCallApp \
             -sdk iphonesimulator \
-            -destination "platform=iOS Simulator,name=${SIM_NAME},OS=latest" \
+            -destination "platform=iOS Simulator,id=${SIMULATOR_UDID}" \
             -derivedDataPath .build-cache/DerivedData \
             -clonedSourcePackagesDirPath .build-cache/SourcePackages \
             -configuration Debug \
