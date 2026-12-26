@@ -9,11 +9,14 @@ jobs:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
-      - name: Select Xcode
-        run: sudo xcode-select -s /Applications/Xcode_16.app/Contents/Developer
-      - name: Build Unsigned iOS App
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Generate Xcode Project
+        run: xcodegen generate
+      - name: Resolve SPM & Build Unsigned iOS App
         run: |
           xcodebuild clean build \
+            -project DataCallApp.xcodeproj \
             -scheme DataCallApp \
             -destination 'generic/platform=iOS' \
             -configuration Release \
