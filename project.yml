@@ -1,0 +1,30 @@
+name: DataCallApp
+options:
+  bundleIdPrefix: com.abel
+  deploymentTarget:
+    iOS: "17.0"
+packages:
+  Firebase:
+    url: https://github.com/firebase/firebase-ios-sdk
+    from: "11.0.0"
+targets:
+  DataCallApp:
+    type: application
+    platform: iOS
+    sources:
+      - path: DataCallApp
+        excludes:
+          - Assets.xcassets
+      - path: DataCallApp/Assets.xcassets
+    resources:
+      - path: GoogleService-Info.plist
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.abel.datacall
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_NSMicrophoneUsageDescription: "DATA CALL BY ABEL needs microphone access for online voice calls."
+    dependencies:
+      - package: Firebase
+        product: FirebaseAuth
+      - package: Firebase
+        product: FirebaseFirestore
