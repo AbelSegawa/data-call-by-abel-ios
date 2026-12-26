@@ -1,0 +1,20 @@
+name: Build iOS SwiftUI App
+
+on:
+  push:
+    branches: ["main"]
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select Xcode
+        run: sudo xcode-select -s /Applications/Xcode_16.app/Contents/Developer
+      - name: Build Unsigned iOS App
+        run: |
+          xcodebuild clean build \
+            -scheme DataCallApp \
+            -destination 'generic/platform=iOS' \
+            -configuration Release \
+            CODE_SIGNING_ALLOWED=NO
